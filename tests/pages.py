@@ -2,7 +2,9 @@
 import re
 from urllib.parse import urlencode
 
-from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
+from selenium.common.exceptions import (NoSuchElementException,
+                                        StaleElementReferenceException,
+                                        WebDriverException)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
@@ -35,10 +37,36 @@ def set_date(driver, element, iso_date):
     driver.execute_script("arguments[0].value = arguments[1];", element, iso_date)
 
 
+def mark_page(driver):
+    """Tag the current document so we can tell when the browser has loaded a new one."""
+    driver.execute_script("window.__seleniumMarker = true;")
+
+
+def wait_for_new_page(driver):
+    """Wait until the tagged document is replaced and the new one has fully loaded.
+
+    While Chrome swaps documents, WebDriver calls can fail with transient errors
+    (stale element, 'node does not belong to the document'); those are retried.
+    """
+    def loaded(d):
+        try:
+            return d.execute_script(
+                "return !window.__seleniumMarker && document.readyState === 'complete';")
+        except WebDriverException:
+            return False
+    wait(driver).until(loaded)
+
+
+def click_and_wait(driver, element):
+    """Click something that submits a form / follows a link, then wait for the new page."""
+    mark_page(driver)
+    element.click()
+    wait_for_new_page(driver)
+
+
 def submit_and_wait(driver, form, button_text):
-    form.find_element(By.XPATH, f".//button[normalize-space()='{button_text}']").click()
-    wait(driver).until(EC.staleness_of(form))
-    wait(driver).until(EC.presence_of_element_located((By.TAG_NAME, "body")))
+    click_and_wait(driver,
+                   form.find_element(By.XPATH, f".//button[normalize-space()='{button_text}']"))
 
 
 def add_task(driver, base_url, title, description="", priority=None, due_date=None):
@@ -85,7 +113,7 @@ def task_status(driver, title):
     try:
         card = task_card(driver, title)
         return card_text(card, "Status") if card is not None else None
-    except (NoSuchElementException, StaleElementReferenceException):
+    except WebDriverException:   # includes NoSuchElement / StaleElementReference
         return None
 
 
@@ -96,17 +124,37 @@ def task_count(driver):
 
 def click_card_button(driver, title, button_text):
     card = task_card(driver, title)
-    card.find_element(By.XPATH, f".//button[normalize-space()='{button_text}']").click()
+    click_and_wait(driver,
+                   card.find_element(By.XPATH, f".//button[normalize-space()='{button_text}']"))
 
 
 def delete_task(driver, base_url, title, accept=True):
     """Click Delete on a task and accept or dismiss the browser's confirm() dialog."""
     search(driver, base_url, title)
     card = task_card(driver, title)
+    mark_page(driver)
     card.find_element(By.XPATH, ".//button[normalize-space()='Delete']").click()
     alert = wait(driver, 5).until(EC.alert_is_present())
     if accept:
         alert.accept()
-        wait(driver).until(EC.staleness_of(card))   # the form posted and the page reloaded
+        wait_for_new_page(driver)   # the form posted and the page reloaded
     else:
         alert.dismiss()
+
+
+TEST_TITLE = re.compile(r"^sel-[0-9a-f]{10}(-\w+)?$")
+
+
+def delete_test_tasks(driver, base_url):
+    """Remove every task created by this test suite (titles 'sel-<10 hex>...')."""
+    open_home(driver, base_url, q="sel-")
+    ids = []
+    for card in driver.find_elements(By.XPATH, "//section[contains(@class,'task')]"):
+        if TEST_TITLE.match(card.find_element(By.TAG_NAME, "h3").text.strip()):
+            href = card.find_element(By.LINK_TEXT, "Edit").get_attribute("href")
+            ids.append(int(re.search(r"/tasks/(\d+)/edit", href).group(1)))
+    for task_id in ids:
+        driver.execute_script(
+            "return fetch(arguments[0], {method: 'POST', redirect: 'manual'}).then(r => r.status);",
+            f"{base_url}/tasks/{task_id}/delete")
+    return len(ids)

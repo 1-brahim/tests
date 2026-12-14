@@ -5,7 +5,8 @@ Every test runs in headless Chrome against the deployed application (APP_URL).
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import Select
 
-from pages import (add_form, add_task, card_text, click_card_button, delete_task,
+from pages import (add_form, add_task, card_text, click_and_wait, click_card_button,
+                   delete_task,
                    open_home, search, set_date, submit_and_wait, task_card,
                    task_count, task_status, wait)
 
@@ -124,7 +125,7 @@ def test_13_search_without_matches_shows_message(driver, base_url, unique):
 
 def test_14_clear_filters_link_resets_search(driver, base_url, unique):
     search(driver, base_url, unique + "-nothing")
-    driver.find_element(By.LINK_TEXT, "Clear filters").click()
+    click_and_wait(driver, driver.find_element(By.LINK_TEXT, "Clear filters"))
     wait(driver).until(lambda d: d.current_url.rstrip("/") == base_url)
     assert driver.find_element(By.NAME, "q").get_attribute("value") == ""
 
@@ -167,7 +168,7 @@ def test_17_status_filter_separates_pending_and_completed(driver, base_url, uniq
 def test_18_edit_page_is_prefilled_with_task_data(driver, base_url, unique):
     add_task(driver, base_url, unique, description="original text",
              priority="Low", due_date="2026-11-30")
-    task_card(driver, unique).find_element(By.LINK_TEXT, "Edit").click()
+    click_and_wait(driver, task_card(driver, unique).find_element(By.LINK_TEXT, "Edit"))
     wait(driver).until(lambda d: d.title == "Edit Task")
     assert driver.find_element(By.NAME, "title").get_attribute("value") == unique
     assert driver.find_element(By.NAME, "description").get_attribute("value") == "original text"
@@ -177,7 +178,7 @@ def test_18_edit_page_is_prefilled_with_task_data(driver, base_url, unique):
 
 def test_19_edit_task_saves_changes(driver, base_url, unique):
     add_task(driver, base_url, unique)
-    task_card(driver, unique).find_element(By.LINK_TEXT, "Edit").click()
+    click_and_wait(driver, task_card(driver, unique).find_element(By.LINK_TEXT, "Edit"))
     wait(driver).until(lambda d: d.title == "Edit Task")
     new_title = unique + "-edited"
     title = driver.find_element(By.NAME, "title")
@@ -195,9 +196,9 @@ def test_19_edit_task_saves_changes(driver, base_url, unique):
 
 def test_20_back_link_on_edit_page_returns_home(driver, base_url, unique):
     add_task(driver, base_url, unique)
-    task_card(driver, unique).find_element(By.LINK_TEXT, "Edit").click()
+    click_and_wait(driver, task_card(driver, unique).find_element(By.LINK_TEXT, "Edit"))
     wait(driver).until(lambda d: d.title == "Edit Task")
-    driver.find_element(By.LINK_TEXT, "Back to Task Manager").click()
+    click_and_wait(driver, driver.find_element(By.LINK_TEXT, "Back to Task Manager"))
     wait(driver).until(lambda d: d.title == "Task Manager")
 
 

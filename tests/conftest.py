@@ -33,6 +33,12 @@ def driver():
     browser = webdriver.Chrome(service=service, options=options)
     browser.set_page_load_timeout(30)
     yield browser
+    # Clean-up: remove the tasks the tests created, so runs don't pile up data
+    try:
+        from pages import delete_test_tasks
+        print(f"\nclean-up: removed {delete_test_tasks(browser, BASE_URL)} test task(s)")
+    except Exception as exc:  # clean-up must never fail the test run
+        print(f"\nclean-up skipped: {exc}")
     browser.quit()
 
 
